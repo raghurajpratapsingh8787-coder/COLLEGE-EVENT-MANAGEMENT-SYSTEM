@@ -107,7 +107,14 @@ export async function apiDownload(url: string, filename: string): Promise<void> 
   if (inMemoryAccessToken) {
     reqHeaders.set('Authorization', `Bearer ${inMemoryAccessToken}`);
   }
-  const response = await fetch(url, { headers: reqHeaders, credentials: 'include' });
+  let response = await fetch(url, { headers: reqHeaders, credentials: 'include' });
+  if (response.status === 401) {
+    const newToken = await refreshAccessToken();
+    if (newToken) {
+      reqHeaders.set('Authorization', `Bearer ${newToken}`);
+      response = await fetch(url, { headers: reqHeaders, credentials: 'include' });
+    }
+  }
   if (!response.ok) {
     throw new ApiError('Export download failed', response.status);
   }

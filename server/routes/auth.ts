@@ -308,20 +308,6 @@ router.post('/refresh', requireSameOriginForCookieRoute, async (req: AuthRequest
       return;
     }
 
-    const tokenHash = hashToken(rawCookieToken);
-    const session = await Session.findOne({
-      userId: decoded.sub,
-      refreshTokenHash: tokenHash,
-      revokedAt: { $exists: false },
-      expiresAt: { $gt: new Date() },
-    });
-
-    if (!session) {
-      clearRefreshCookie(req, res);
-      res.status(401).json({ error: 'Session revoked or expired' });
-      return;
-    }
-
     const user = await User.findById(decoded.sub);
     if (!user || !user.isActive) {
       clearRefreshCookie(req, res);
@@ -329,14 +315,35 @@ router.post('/refresh', requireSameOriginForCookieRoute, async (req: AuthRequest
       return;
     }
 
-    // Rotate refresh token atomically
+    const tokenHash = hashToken(rawCookieToken);
     const newRefreshToken = signRefreshToken({
       sub: user._id.toString(),
       sessionId: crypto.randomUUID(),
     });
-    session.refreshTokenHash = hashToken(newRefreshToken);
-    session.expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-    await session.save();
+    const newExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+    // Atomic compare-and-swap rotation prevents concurrent reuse of the same refresh token
+    const session = await Session.findOneAndUpdate(
+      {
+        userId: decoded.sub,
+        refreshTokenHash: tokenHash,
+        revokedAt: { $exists: false },
+        expiresAt: { $gt: new Date() },
+      },
+      {
+        $set: {
+          refreshTokenHash: hashToken(newRefreshToken),
+          expiresAt: newExpiresAt,
+        },
+      },
+      { new: true }
+    );
+
+    if (!session) {
+      clearRefreshCookie(req, res);
+      res.status(401).json({ error: 'Session revoked or expired' });
+      return;
+    }
 
     setRefreshCookie(req, res, newRefreshToken);
 

@@ -19,11 +19,14 @@ router.get('/', requireAuth, async (req: AuthRequest, res, next) => {
     const eventId = typeof req.query.eventId === 'string' ? req.query.eventId : '';
     const filter: Record<string, unknown> = {};
 
-    if (eventId && isValidObjectId(eventId)) {
-      filter.eventId = eventId;
-    } else if (req.user!.role === 'organizer') {
+    if (req.user!.role === 'organizer') {
       const owned = await Event.find({ organizerId: req.user!.id }).select('_id').lean();
-      filter.eventId = { $in: owned.map((e) => e._id) };
+      const ownedIds = owned.map((e) => e._id);
+      if (eventId && isValidObjectId(eventId)) {
+        filter.eventId = ownedIds.some((id) => id.toString() === eventId) ? eventId : { $in: [] };
+      } else {
+        filter.eventId = { $in: ownedIds };
+      }
     } else if (req.user!.role === 'student') {
       const regs = await EventRegistration.find({
         userId: req.user!.id,
@@ -31,7 +34,14 @@ router.get('/', requireAuth, async (req: AuthRequest, res, next) => {
       })
         .select('eventId')
         .lean();
-      filter.eventId = { $in: regs.map((r) => r.eventId) };
+      const regIds = regs.map((r) => r.eventId);
+      if (eventId && isValidObjectId(eventId)) {
+        filter.eventId = regIds.some((id) => id.toString() === eventId) ? eventId : { $in: [] };
+      } else {
+        filter.eventId = { $in: regIds };
+      }
+    } else if (eventId && isValidObjectId(eventId)) {
+      filter.eventId = eventId;
     }
 
     const announcements = await Announcement.find(filter)

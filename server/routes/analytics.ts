@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import ExcelJS from 'exceljs';
+import writeXlsxFile, { type SheetData } from 'write-excel-file/node';
 import { Event } from '../models/Event';
 import { EventCategory } from '../models/EventCategory';
 import { EventRegistration } from '../models/EventRegistration';
@@ -9,7 +9,7 @@ import { requireAuth, requireRole, type AuthRequest } from '../middleware/auth';
 
 const router = Router();
 
-router.get('/overview', requireAuth, async (req: AuthRequest, res, next) => {
+router.get('/overview', requireAuth, requireRole('super_admin', 'organizer'), async (req: AuthRequest, res, next) => {
   try {
     const now = new Date();
     const dateFrom = typeof req.query.dateFrom === 'string' && req.query.dateFrom ? new Date(req.query.dateFrom) : null;
@@ -51,11 +51,13 @@ router.get('/overview', requireAuth, async (req: AuthRequest, res, next) => {
         .sort({ registeredAt: -1 })
         .limit(6)
         .lean(),
-      EventApproval.find({ status: 'pending' })
-        .populate('eventId', 'title eventCode organizerName eventDate department')
-        .sort({ submittedAt: -1 })
-        .limit(5)
-        .lean(),
+      req.user!.role === 'super_admin'
+        ? EventApproval.find({ status: 'pending' })
+            .populate('eventId', 'title eventCode organizerName eventDate department')
+            .sort({ submittedAt: -1 })
+            .limit(5)
+            .lean()
+        : Promise.resolve([]),
       req.user!.role === 'super_admin'
         ? AuditLog.find().populate('actorId', 'name role').sort({ createdAt: -1 }).limit(8).lean()
         : Promise.resolve([]),
@@ -214,49 +216,68 @@ router.get(
         .sort({ eventDate: -1 })
         .lean();
 
+      const sanitizeSpreadsheetText = (val: unknown) => {
+        const s = String(val ?? '');
+        return /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+      };
+
       if (format === 'xlsx') {
-        const workbook = new ExcelJS.Workbook();
-        const sheet = workbook.addWorksheet('Event Analytics');
-        sheet.columns = [
-          { header: 'Event Code', key: 'eventCode', width: 16 },
-          { header: 'Title', key: 'title', width: 34 },
-          { header: 'Category', key: 'category', width: 22 },
-          { header: 'Department', key: 'department', width: 22 },
-          { header: 'Date', key: 'eventDate', width: 16 },
-          { header: 'Status', key: 'status', width: 18 },
-          { header: 'Registered', key: 'registeredCount', width: 14 },
-          { header: 'Capacity', key: 'maxParticipants', width: 14 },
-          { header: 'Attended', key: 'attendedCount', width: 14 },
-          { header: 'Fee ($)', key: 'registrationFee', width: 12 },
+        const headerRow = [
+          { value: 'Event Code', fontWeight: 'bold' as const },
+          { value: 'Title', fontWeight: 'bold' as const },
+          { value: 'Category', fontWeight: 'bold' as const },
+          { value: 'Department', fontWeight: 'bold' as const },
+          { value: 'Date', fontWeight: 'bold' as const },
+          { value: 'Status', fontWeight: 'bold' as const },
+          { value: 'Registered', fontWeight: 'bold' as const },
+          { value: 'Capacity', fontWeight: 'bold' as const },
+          { value: 'Attended', fontWeight: 'bold' as const },
+          { value: 'Fee ($)', fontWeight: 'bold' as const },
         ];
 
-        for (const ev of events) {
+        const dataRows = events.map((ev) => {
           const cat = ev.categoryId as unknown as { name?: string } | null;
-          sheet.addRow({
-            eventCode: ev.eventCode,
-            title: ev.title,
-            category: cat?.name || ev.eventType,
-            department: ev.department,
-            eventDate: new Date(ev.eventDate).toISOString().slice(0, 10),
-            status: ev.status,
-            registeredCount: ev.registeredCount,
-            maxParticipants: ev.maxParticipants,
-            attendedCount: ev.attendedCount,
-            registrationFee: ev.registrationFee,
-          });
-        }
+          return [
+            { type: String, value: sanitizeSpreadsheetText(ev.eventCode) },
+            { type: String, value: sanitizeSpreadsheetText(ev.title) },
+            { type: String, value: sanitizeSpreadsheetText(cat?.name || ev.eventType) },
+            { type: String, value: sanitizeSpreadsheetText(ev.department) },
+            { type: String, value: new Date(ev.eventDate).toISOString().slice(0, 10) },
+            { type: String, value: sanitizeSpreadsheetText(ev.status) },
+            { type: Number, value: ev.registeredCount },
+            { type: Number, value: ev.maxParticipants },
+            { type: Number, value: ev.attendedCount },
+            { type: Number, value: ev.registrationFee },
+          ];
+        });
+
+        const sheetData: SheetData = [headerRow, ...dataRows];
+        const buffer = await writeXlsxFile(sheetData, {
+          columns: [
+            { width: 16 },
+            { width: 34 },
+            { width: 22 },
+            { width: 22 },
+            { width: 16 },
+            { width: 18 },
+            { width: 14 },
+            { width: 14 },
+            { width: 14 },
+            { width: 12 },
+          ],
+          sheet: 'Event Analytics',
+        }).toBuffer();
 
         res.setHeader(
           'Content-Type',
           'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
         );
         res.setHeader('Content-Disposition', 'attachment; filename="quadra-event-report.xlsx"');
-        await workbook.xlsx.write(res);
-        res.end();
+        res.send(buffer);
         return;
       }
 
-      const escapeCsv = (val: unknown) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+      const escapeCsv = (val: unknown) => `"${sanitizeSpreadsheetText(val).replace(/"/g, '""')}"`;
       const headers = [
         'Event Code',
         'Title',

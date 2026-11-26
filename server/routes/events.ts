@@ -738,8 +738,9 @@ router.get(
       const regs = await EventRegistration.find({ eventId: event._id }).sort({ registeredAt: 1 }).lean();
       const header = ['Student Name', 'Student ID', 'College Email', 'Phone', 'Department', 'Course', 'Semester', 'Status', 'Registered At'];
       const escapeCsv = (val: unknown) => {
-        const s = String(val ?? '').replace(/"/g, '""');
-        return `"${s}"`;
+        const s = String(val ?? '');
+        const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+        return `"${safe.replace(/"/g, '""')}"`;
       };
       const rows = regs.map((r) =>
         [
@@ -757,8 +758,9 @@ router.get(
           .join(',')
       );
 
+      const safeFilename = event.eventCode.replace(/[^a-zA-Z0-9_-]/g, '');
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-      res.setHeader('Content-Disposition', `attachment; filename="${event.eventCode}-participants.csv"`);
+      res.setHeader('Content-Disposition', `attachment; filename="${safeFilename}-participants.csv"`);
       res.send([header.map(escapeCsv).join(','), ...rows].join('\n'));
     } catch (err) {
       next(err);

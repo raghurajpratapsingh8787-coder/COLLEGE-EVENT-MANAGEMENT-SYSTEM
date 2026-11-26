@@ -98,6 +98,14 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     return;
   }
 
+  if (err && typeof err === 'object' && 'name' in err && (err as { name: string }).name === 'MulterError') {
+    const code = (err as { code?: string }).code;
+    res.status(code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({
+      error: code === 'LIMIT_FILE_SIZE' ? 'Uploaded image exceeds 3 MB size limit' : 'Invalid file upload',
+    });
+    return;
+  }
+
   const status = (err && typeof err === 'object' && 'status' in err && Number((err as { status: number }).status)) || 500;
   const message =
     status < 500 && err instanceof Error ? err.message : 'An unexpected server error occurred';

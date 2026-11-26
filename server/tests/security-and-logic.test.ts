@@ -100,3 +100,27 @@ test('registration schema blocks NoSQL operator objects in fields', () => {
   });
   assert.equal(malicious.success, false);
 });
+
+test('event schema blocks unsafe javascript: and protocol-relative bannerUrl schemes', () => {
+  const base = {
+    title: 'Security Workshop',
+    description: 'Hands-on secure coding workshop for campus builders.',
+    categoryId: '65f1a2b3c4d5e6f7a8b9c0d1',
+    department: 'Computer Science',
+    venue: 'Lab 2',
+    eventDate: '2026-12-20',
+    startTime: '10:00',
+    endTime: '12:00',
+    registrationDeadline: '2026-12-18',
+    maxParticipants: 40,
+    registrationFee: 0,
+    eventType: 'Workshop' as const,
+    contactInfo: 'sec@quadra.edu',
+  };
+
+  assert.equal(eventCreateSchema.safeParse({ ...base, bannerUrl: 'javascript:alert(1)' }).success, false);
+  assert.equal(eventCreateSchema.safeParse({ ...base, bannerUrl: '//evil.example/img.png' }).success, false);
+  assert.equal(eventCreateSchema.safeParse({ ...base, bannerUrl: '/api/uploads/test.jpg' }).success, true);
+  assert.equal(eventCreateSchema.safeParse({ ...base, bannerUrl: 'https://example.edu/banner.png' }).success, true);
+});
+

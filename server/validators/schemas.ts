@@ -47,7 +47,25 @@ export const eventCreateSchema = z
     eventCode: z.string().trim().min(3).max(30).optional(),
     title: z.string().trim().min(3).max(160),
     description: z.string().trim().min(10).max(4000),
-    bannerUrl: z.string().trim().max(500).optional().default(''),
+    bannerUrl: z
+      .string()
+      .trim()
+      .max(500)
+      .optional()
+      .default('')
+      .refine(
+        (val) => {
+          if (!val) return true;
+          if (/^\/(?!\/)/.test(val)) return true;
+          try {
+            const parsed = new URL(val);
+            return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+          } catch {
+            return false;
+          }
+        },
+        { message: 'Banner URL must be a relative path or an http/https URL' }
+      ),
     categoryId: z.string().trim().min(10).max(40),
     organizerName: z.string().trim().min(2).max(120).optional(),
     department: z.string().trim().min(2).max(100),
