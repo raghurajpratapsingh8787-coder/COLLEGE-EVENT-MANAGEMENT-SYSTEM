@@ -1,0 +1,6 @@
+{
+  "name": "Quadra — College Event Management System",
+  "description": "Production-grade college event management, student registration, digital QR ticketing, approval workflows, and real-time campus analytics platform.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": []
+}
